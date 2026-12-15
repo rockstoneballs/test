@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from urllib.parse import quote, urlsplit
 
 import requests
+import urllib3
 
 log = logging.getLogger("goodnews")
 
@@ -157,7 +158,9 @@ def _get(session: requests.Session, url: str, timeout: float = 12) -> requests.R
         r._content = r.raw.read(MAX_PAGE_BYTES, decode_content=True)
         r.close()
         return r
-    except (requests.RequestException, OSError):
+    except (requests.RequestException, urllib3.exceptions.HTTPError, OSError):
+        # urllib3 errors (a connection dropped mid-page, "IncompleteRead") escape requests
+        # here because the body is read from ``r.raw`` directly.
         return None
 
 

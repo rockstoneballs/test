@@ -15,6 +15,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write  # keep-alive: re-enable this workflow so GitHub doesn't switch the schedule off
 
 concurrency:
   group: scrape-${{ github.ref }}
@@ -72,6 +73,25 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      # Deploys sometimes fail with "No artifacts named github-pages were found" when
+      # GitHub's artifact service lags; waiting a minute and trying again clears it.
       - if: github.ref == 'refs/heads/main'
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+      - if: github.ref == 'refs/heads/main' && steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - if: github.ref == 'refs/heads/main' && steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+      # GitHub switches off scheduled workflows after 60 days without a commit (it did on
+      # 6 Dec 2026, and the feed stopped updating). Re-enabling the workflow from inside it
+      # resets that clock. Once a day is plenty.
+      - name: Keep the schedule alive
+        if: always() && github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%H%M)" \< "0030" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scrape.yml/enable"
+          fi
