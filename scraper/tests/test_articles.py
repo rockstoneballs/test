@@ -107,6 +107,32 @@ def test_unreachable_pages_are_retried_later():
     assert "body" not in story
 
 
+def test_a_connection_dropped_mid_page_is_retried_later():
+    # Seen in a live run: urllib3 raised ProtocolError(IncompleteRead) from r.raw.read,
+    # which isn't a requests exception, and it crashed the whole scrape.
+    import urllib3
+
+    class Dropped(FakeResponse):
+        def read(self, n, decode_content=True):
+            raise urllib3.exceptions.ProtocolError("Connection broken: IncompleteRead(27871 bytes read)")
+
+    class Flaky:
+        def get(self, url, **kw):
+            return Dropped("<p>half a page</p>", url=url)
+    story = {"kind": "article", "url": "https://example.org/a", "summary": "", "imageUrl": None}
+    add_article_text(Flaky(), [story])
+    assert "body" not in story
+
+
+def test_any_other_error_reading_a_page_is_contained():
+    class Broken:
+        def get(self, url, **kw):
+            raise RuntimeError("something unexpected")
+    stories = [{"kind": "article", "url": f"https://example.org/{i}", "summary": "", "imageUrl": None} for i in range(3)]
+    add_article_text(Broken(), stories)
+    assert all("body" not in s for s in stories)
+
+
 CLICKBAIT = [
     "Listen, Understand, Validate: How to Care for Loved Ones With Anxiety or Depression",
     "They said there's no English rhyme for “silver.” Eminem just obliterated the challenge.",

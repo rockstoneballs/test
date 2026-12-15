@@ -518,9 +518,16 @@ def add_article_text(session: requests.Session, stories: list[dict]) -> None:
     todo = [s for s in stories if s.get("kind", "article") == "article" and "body" not in s][:MAX_ARTICLE_FETCHES]
     if not todo:
         return
+    def fetch(story: dict) -> articles.Article | None:
+        try:
+            return articles.fetch_article(session, story["url"], story.get("title", ""))
+        except Exception as e:  # noqa: BLE001 - one bad page must never break a run
+            log.warning("Could not read %s: %r", story["url"], e)
+            return None
+
     stats: Counter[str] = Counter()
     with ThreadPoolExecutor(max_workers=8) as pool:
-        for story, art in zip(todo, pool.map(lambda s: articles.fetch_article(session, s["url"], s.get("title", "")), todo)):
+        for story, art in zip(todo, pool.map(fetch, todo)):
             if art is None:
                 stats["unreachable" if not articles.is_google_news(story["url"]) else "google link not decoded"] += 1
                 continue
